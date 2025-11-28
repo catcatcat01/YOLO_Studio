@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>图像标注工作台</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/@mdi/font@6.x/css/materialdesignicons.min.css" rel="stylesheet">
+    <style>
+        .canvas-container { position: relative; display: inline-block; overflow: hidden; border: 2px solid #374151; border-radius: 8px; }
+        canvas { cursor: crosshair; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1f2937; }
+        ::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 4px; }
+    </style>
+</head>
+<body class="bg-gray-900 text-white">
+<div id="app" class="h-screen flex flex-col">
+    <header class="h-14 bg-gray-800 border-b border-gray-700 flex items-center px-6 justify-between">
+        <div class="text-lg font-semibold">图像标注工作台</div>
+        <div class="flex gap-2">
+            <a v-if="currentProject" :href="'/train?project=' + encodeURIComponent(currentProject)" class="bg-indigo-600 hover:bg-indigo-500 px-3 py-2 rounded text-sm flex items-center gap-1">
+                <i class="mdi mdi-rocket-launch"></i> 跳转模型训练
+            </a>
+            <a href="/" class="bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded text-sm">返回项目管理</a>
+        </div>
+    </header>
+    <div class="flex-1 flex">
+    <aside class="w-64 bg-gray-800 border-r border-gray-700 p-4 flex flex-col">
+        <div class="text-xl font-semibold mb-4 shrink-0">图像标注</div>
+        <div class="text-xs text-gray-400 shrink-0">当前项目：${ currentProject || '未选择' }</div>
+        <div class="mt-4 space-y-2 shrink-0">
+            <input type="file" ref="fileInput" @change="uploadImage" class="hidden">
+            <button @click="$refs.fileInput.click()" class="w-full bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded text-sm">单张上传</button>
+            <input type="file" multiple ref="filesInput" @change="uploadImages" class="hidden">
+            <button @click="$refs.filesInput.click()" class="w-full bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded text-sm">批量上传</button>
+            <input type="file" webkitdirectory directory multiple ref="folderInput" @change="uploadFolder" class="hidden">
+            <button @click="$refs.folderInput.click()" class="w-full bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded text-sm">文件夹上传</button>
+            <button @click="deleteSelected" class="w-full bg-red-600 hover:bg-red-500 px-3 py-2 rounded text-sm">批量删除</button>
+        </div>
+        <div class="mt-4 flex items-center justify-between shrink-0 px-1">
+            <span class="text-sm font-bold text-gray-400">数据：</span>
+            <label class="flex items-center gap-1 text-xs text-gray-400 cursor-pointer hover:text-white">
+                <input type="checkbox" v-model="isAllSelected" class="rounded bg-gray-700 border-gray-600 text-indigo-600 focus:ring-indigo-500"> 全选
+            </label>
+        </div>
+        <div class="mt-2 space-y-2 overflow-y-auto flex-1 min-h-0">
+            <div v-for="img in images" :key="img.name" :class="{'bg-indigo-900 border-indigo-500': currentImage?.name === img.name}" class="p-2 rounded border border-transparent hover:bg-gray-700 flex items-center gap-2">
+                <input type="checkbox" v-model="selectedMap[img.name]" class="rounded bg-gray-700 border-gray-600 text-indigo-600 focus:ring-indigo-500">
+                <span class="truncate text-xs cursor-pointer" @click="loadImage(img)">${ img.name }</span>
+                <i v-if="img.annotated" class="mdi mdi-check-circle text-green-500 text-xs ml-auto"></i>
+                <button class="text-red-400 text-xs" @click="deleteImage(img.name)"><i class="mdi mdi-trash-can"></i></button>
+            </div>
+        </div>
+        <div class="mt-2 flex items-center justify-center gap-2 shrink-0 text-xs text-gray-400">
+            <button @click="firstImage" class="hover:text-white disabled:opacity-50" :disabled="images.length===0 || currentIndex===0">首页</button>
+            <button @click="prevImage" class="hover:text-white disabled:opacity-50" :disabled="images.length===0 || currentIndex===0">上一页</button>
+            <span>${ currentIndex+1 } / ${ images.length }</span>
+            <button @click="nextImage" class="hover:text-white disabled:opacity-50" :disabled="images.length===0 || currentIndex===images.length-1">下一页</button>
+            <button @click="lastImage" class="hover:text-white disabled:opacity-50" :disabled="images.length===0 || currentIndex===images.length-1">尾页</button>
+        </div>
+    </aside>
+    <main class="flex-1 flex">
+        <div class="flex-1 bg-gray-900 p-4 flex justify-center items-center">
+            <div class="canvas-container">
+                <canvas ref="canvas" @mousedown="mouseDown" @mousemove="mouseMove" @mouseup="mouseUp"></canvas>
+            </div>
+        </div>
+        <div class="w-64 bg-gray-800 border-l border-gray-700 p-4 flex flex-col">
+            <div class="text-sm font-bold text-gray-400 mb-4 shrink-0">标注类别</div>
+            <div class="flex flex-wrap gap-2 mb-4 shrink-0">
+                <span v-for="(cls, idx) in classNames" :key="idx" @click="chooseClass(idx)" :class="currentClass === idx ? 'bg-indigo-600 ring-2 ring-indigo-300' : 'bg-gray-700'" class="px-3 py-1 rounded text-xs cursor-pointer select-none">${ cls }</span>
+                <button @click="addClass" class="text-xs text-gray-400 hover:text-white">+ 新增</button>
+            </div>
+            <div class="text-sm font-bold text-gray-400 mb-2 shrink-0">当前图片对象</div>
+            <ul class="space-y-2 flex-1 overflow-y-auto min-h-0 mb-4">
+                <li v-for="(box, idx) in boxes" :key="idx" :class="['flex justify-between items-center p-2 rounded text-xs', activeIndex===idx?'bg-indigo-900':'bg-gray-700']" @click="setActive(idx)">
+                    <span>${ classNames[box.class_id] || ('class ' + box.class_id) }</span>
+                    <button @click.stop="removeBox(idx)" class="text-red-400 hover:text-red-300"><i class="mdi mdi-close"></i></button>
+                </li>
+            </ul>
+            <div class="shrink-0">
+                <button @click="saveAnnotation" class="w-full bg-indigo-600 hover:bg-indigo-500 px-3 py-2 rounded text-sm mb-4">保存标注</button>
+                <div class="bg-gray-700/50 rounded p-3 text-xs leading-5 text-gray-300">
+                    <div class="font-semibold text-gray-200 mb-2 border-b border-gray-600 pb-1">快捷键指南</div>
+                    <div class="grid grid-cols-1 gap-1">
+                        <div class="flex justify-between"><span>保存</span><span class="font-mono text-gray-400">Ctrl+S</span></div>
+                        <div class="flex justify-between"><span>切换图片</span><span class="font-mono text-gray-400">A / D</span></div>
+                        <div class="flex justify-between"><span>切换类别</span><span class="font-mono text-gray-400">1-9</span></div>
+                        <div class="flex justify-between"><span>切换选框</span><span class="font-mono text-gray-400">Q / E</span></div>
+                        <div class="flex justify-between"><span>微调</span><span class="font-mono text-gray-400">↑↓←→</span></div>
+                        <div class="flex justify-between"><span>撤销</span><span class="font-mono text-gray-400">Z</span></div>
+                        <div class="flex justify-between"><span>清空</span><span class="font-mono text-gray-400">C</span></div>
+                        <div class="flex justify-between"><span>删除</span><span class="font-mono text-gray-400">Del</span></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+    </div>
+    <div v-if="confirmVisible" class="fixed inset-0 bg-black/60 flex items-center justify-center">
+        <div class="bg-gray-800 rounded-lg p-6 w-96">
+            <div class="text-lg font-medium mb-4">确认操作</div>
+            <div class="text-sm text-gray-300 mb-6">${ confirmText }</div>
+            <div class="flex justify-end gap-3">
+                <button @click="cancelConfirm" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded text-sm">取消</button>
+                <button @click="doConfirm" class="bg-red-600 hover:bg-red-500 px-4 py-2 rounded text-sm">确认</button>
+            </div>
+        </div>
+    </div>
+    <!-- Toast Container -->
+    <div class="fixed top-4 right-4 z-50 space-y-2 pointer-events-none">
+        <div v-for="t in toasts" :key="t.id" :class="{'bg-green-600':t.type==='success','bg-red-600':t.type==='error','bg-yellow-600':t.type==='warning'}" class="text-white px-4 py-3 rounded-lg shadow-xl flex items-center gap-3 min-w-[300px] transform transition-all duration-300 animate-fade-in pointer-events-auto border border-white/10">
+            <i :class="{'mdi-check-circle':t.type==='success','mdi-alert-circle':t.type==='error','mdi-alert':t.type==='warning'}" class="mdi text-xl"></i>
+            <span class="text-sm font-medium">${ t.msg }</span>
+        </div>
+    </div>
+</div>
+<style>
+    @keyframes fade-in { from { opacity: 0; transform: translateY(-20px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-fade-in { animation: fade-in 0.3s ease-out; }
+</style>
+<script>
+const { createApp, ref, onMounted, nextTick, computed } = Vue;
+function getQuery(k){const u=new URL(window.location.href);return u.searchParams.get(k)||'';}
+createApp({
+    delimiters:['${','}'],
+    setup(){
+        const currentProject = ref(getQuery('project'));
+        const images = ref([]);
+        const currentImage = ref(null);
+        const currentIndex = ref(0);
+        const classNames = ref(['person','car','dog']);
+        const currentClass = ref(0);
+        const canvas = ref(null);
+        const boxes = ref([]);
+        let mode = null; let startX, startY; let dragStartX, dragStartY; let selectedIndex=-1; let resizeCorner=null; let ctx=null; let imgObj=new Image(); let activeIndex=-1;
+        const selectedMap = ref({});
+        const isAllSelected = computed({
+            get: () => images.value.length > 0 && images.value.every(img => selectedMap.value[img.name]),
+            set: (val) => { images.value.forEach(img => { selectedMap.value[img.name] = val; }); }
+        });
+        const confirmVisible = ref(false); const confirmText = ref(''); let confirmAction=null;
+        const toasts = ref([]); let toastId = 0;
+        const showToast = (msg, type='success') => { const id = toastId++; toasts.value.push({id, msg, type}); setTimeout(() => { toasts.value = toasts.value.filter(t => t.id !== id); }, 3000); };
+        const openConfirm=(t,a)=>{confirmText.value=t;confirmAction=a;confirmVisible.value=true;};
+        const doConfirm=async()=>{if(confirmAction) await confirmAction(); confirmVisible.value=false;};
+        const cancelConfirm=()=>{confirmVisible.value=false;};
+        onMounted(async()=>{if(currentProject.value){const r=await fetch('/api/classes?project='+encodeURIComponent(currentProject.value)); const out=await r.json(); if(out && out.classes){classNames.value=out.classes.split(',').map(s=>s.trim()).filter(s=>s);} } await refreshImages(); window.addEventListener('keydown',(e)=>{const k=e.key; const low=k.toLowerCase(); if(e.ctrlKey&&low==='s'){e.preventDefault(); saveAnnotation(); return;} if(low==='a'){e.preventDefault(); prevImage(); return;} if(low==='d'){e.preventDefault(); nextImage(); return;} if(/^[1-9]$/.test(low)){const idx=parseInt(low)-1; if(idx<classNames.value.length){chooseClass(idx);} return;} if(low==='z'){if(boxes.value.length>0){boxes.value.pop(); activeIndex=boxes.value.length-1; redraw();} return;} if(low==='c'){boxes.value=[]; activeIndex=-1; redraw(); return;} if(low==='q'){if(boxes.value.length>0){activeIndex=(activeIndex<=0?boxes.value.length-1:activeIndex-1); redraw();} return;} if(low==='e'){if(boxes.value.length>0){activeIndex=(activeIndex>=boxes.value.length-1?0:activeIndex+1); redraw();} return;} if(k==='Delete' || low==='backspace'){if(activeIndex>=0 && activeIndex<boxes.value.length){boxes.value.splice(activeIndex,1); activeIndex=Math.min(activeIndex, boxes.value.length-1); redraw();} return;} if(k==='ArrowLeft'||k==='ArrowRight'||k==='ArrowUp'||k==='ArrowDown'){e.preventDefault(); const step=e.shiftKey?5:1; if(activeIndex>=0 && activeIndex<boxes.value.length){const b=boxes.value[activeIndex]; if(k==='ArrowLeft') b.x=Math.max(0,b.x-step); if(k==='ArrowRight') b.x=b.x+step; if(k==='ArrowUp') b.y=Math.max(0,b.y-step); if(k==='ArrowDown') b.y=b.y+step; redraw();} return;} });});
+        const refreshImages=async()=>{if(!currentProject.value){images.value=[];return;} const res=await fetch('/api/images?project='+encodeURIComponent(currentProject.value)); images.value=await res.json();};
+        const uploadImage=async(e)=>{if(!currentProject.value){showToast('请先选择项目', 'warning');return;} const file=e.target.files[0]; if(!file) return; const fd=new FormData(); fd.append('project',currentProject.value); fd.append('file',file); await fetch('/api/upload',{method:'POST',body:fd}); refreshImages(); showToast('上传成功');};
+        const uploadImages=async(e)=>{if(!currentProject.value){showToast('请先选择项目', 'warning');return;} const fd=new FormData(); fd.append('project',currentProject.value); for(const f of e.target.files) fd.append('files',f); await fetch('/api/upload_images',{method:'POST',body:fd}); refreshImages(); showToast('批量上传成功');};
+        const uploadFolder=async(e)=>{if(!currentProject.value){showToast('请先选择项目', 'warning');return;} const fd=new FormData(); fd.append('project',currentProject.value); for(const f of e.target.files) if(/\.(png|jpe?g)$/i.test(f.name)) fd.append('files',f); await fetch('/api/upload_images',{method:'POST',body:fd}); refreshImages(); showToast('文件夹上传成功');};
+        const syncClasses=async()=>{if(!currentProject.value) return; try{const r=await fetch('/api/classes?project='+encodeURIComponent(currentProject.value)+'&t='+new Date().getTime()); const out=await r.json(); if(out && out.classes){classNames.value=out.classes.split(',').map(s=>s.trim()).filter(s=>s);} }catch(e){} };
+        const loadImage=async(img)=>{currentImage.value=img; currentIndex.value=images.value.findIndex(i=>i.name===img.name); boxes.value=[]; selectedIndex=-1; activeIndex=-1; await syncClasses(); imgObj.src=img.url; imgObj.onload=async()=>{ctx=canvas.value.getContext('2d'); canvas.value.width=imgObj.width; canvas.value.height=imgObj.height; await loadExistingBoxes(); redraw();};};
+        const loadExistingBoxes=async()=>{if(!currentImage.value) return; const txtName=currentImage.value.name.replace(/\.[^.]+$/, '.txt'); const url='/static/projects/'+encodeURIComponent(currentProject.value)+'/dataset/labels/'+encodeURIComponent(txtName)+'?t='+new Date().getTime(); try{const res=await fetch(url); if(!res.ok) return; const text=await res.text(); const lines=text.trim().split(/\n+/); const w=canvas.value.width; const h=canvas.value.height; const arr=[]; for(const line of lines){const parts=line.trim().split(/\s+/); if(parts.length===5){const cid=parseInt(parts[0]); const xc=parseFloat(parts[1])*w; const yc=parseFloat(parts[2])*h; const ww=parseFloat(parts[3])*w; const hh=parseFloat(parts[4])*h; const x=xc-ww/2; const y=yc-hh/2; arr.push({x, y, w: ww, h: hh, class_id: isNaN(cid)?0:cid});}} boxes.value=arr; }catch(e){}};
+        const prevImage=()=>{if(images.value.length===0) return; currentIndex.value=Math.max(0,currentIndex.value-1); loadImage(images.value[currentIndex.value]);};
+        const nextImage=()=>{if(images.value.length===0) return; currentIndex.value=Math.min(images.value.length-1,currentIndex.value+1); loadImage(images.value[currentIndex.value]);};
+        const firstImage=()=>{if(images.value.length===0) return; currentIndex.value=0; loadImage(images.value[0]);};
+        const lastImage=()=>{if(images.value.length===0) return; currentIndex.value=images.value.length-1; loadImage(images.value[images.value.length-1]);};
+        const mouseToCanvas=(e)=>{const rect=canvas.value.getBoundingClientRect(); const scaleX=canvas.value.width/rect.width; const scaleY=canvas.value.height/rect.height; const x=(e.clientX-rect.left)*scaleX; const y=(e.clientY-rect.top)*scaleY; return {x,y};};
+        const findHit=(x,y)=>{const t=8; for(let i=boxes.value.length-1;i>=0;i--){const b=boxes.value[i]; if(x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h){const nearTL=Math.abs(x-b.x)<=t&&Math.abs(y-b.y)<=t; const nearTR=Math.abs(x-(b.x+b.w))<=t&&Math.abs(y-b.y)<=t; const nearBL=Math.abs(x-b.x)<=t&&Math.abs(y-(b.y+b.h))<=t; const nearBR=Math.abs(x-(b.x+b.w))<=t&&Math.abs(y-(b.y+b.h))<=t; if(nearTL) return {i,corner:'tl'}; if(nearTR) return {i,corner:'tr'}; if(nearBL) return {i,corner:'bl'}; if(nearBR) return {i,corner:'br'}; return {i,corner:null};}} return null;};
+        const mouseDown=(e)=>{if(!currentImage.value) return; const {x,y}=mouseToCanvas(e); startX=x; startY=y; const hit=findHit(x,y); if(hit){selectedIndex=hit.i; activeIndex=selectedIndex; resizeCorner=hit.corner; if(resizeCorner){mode='resize';} else {mode='move'; dragStartX=x-boxes.value[selectedIndex].x; dragStartY=y-boxes.value[selectedIndex].y;}} else {mode='draw';}};
+        const mouseMove=(e)=>{if(!mode) return; const {x,y}=mouseToCanvas(e); if(mode==='draw'){redraw(); ctx.strokeStyle='#4f46e5'; ctx.lineWidth=3; ctx.strokeRect(startX,startY,x-startX,y-startY);} else if(mode==='move'){const b=boxes.value[selectedIndex]; b.x=x-dragStartX; b.y=y-dragStartY; redraw();} else if(mode==='resize'){const b=boxes.value[selectedIndex]; if(resizeCorner==='tl'){b.w=(b.x+b.w)-x; b.h=(b.y+b.h)-y; b.x=x; b.y=y;} if(resizeCorner==='tr'){b.w=x-b.x; b.h=(b.y+b.h)-y; b.y=y;} if(resizeCorner==='bl'){b.w=(b.x+b.w)-x; b.h=y-b.y; b.x=x;} if(resizeCorner==='br'){b.w=x-b.x; b.h=y-b.y;} redraw();}};
+        const mouseUp=(e)=>{if(!mode) return; if(mode==='draw'){const {x,y}=mouseToCanvas(e); let w=x-startX; let h=y-startY; let nx=startX; let ny=startY; if(w<0){nx=x; w=-w;} if(h<0){ny=y; h=-h;} if(w>5&&h>5){boxes.value.push({x:nx,y:ny,w,h,class_id:currentClass.value}); activeIndex=boxes.value.length-1;} redraw();} mode=null; selectedIndex=-1; resizeCorner=null;};
+        const redraw=()=>{if(!ctx) return; ctx.drawImage(imgObj,0,0); boxes.value.forEach((box,idx)=>{ctx.strokeStyle=box.class_id===currentClass.value?'#4f46e5':'#fca5a5'; ctx.lineWidth=idx===activeIndex?3:2; ctx.strokeRect(box.x,box.y,box.w,box.h); ctx.fillStyle=ctx.strokeStyle; ctx.fillRect(box.x,box.y-20,60,20); ctx.fillStyle='white'; ctx.font='12px Arial'; const label=classNames.value[box.class_id]||('class '+box.class_id); ctx.fillText(label,box.x+5,box.y-5); const s=6; ctx.fillStyle='#10b981'; ctx.fillRect(box.x-s/2,box.y-s/2,s,s); ctx.fillRect(box.x+box.w-s/2,box.y-s/2,s,s); ctx.fillRect(box.x-s/2,box.y+box.h-s/2,s,s); ctx.fillRect(box.x+box.w-s/2,box.y+box.h-s/2,s,s);});};
+        const setActive=(idx)=>{activeIndex=idx; redraw();};
+        const chooseClass=(idx)=>{currentClass.value=idx; if(activeIndex>=0 && activeIndex<boxes.value.length){boxes.value[activeIndex].class_id=idx; redraw();}};
+        const removeBox=(idx)=>{boxes.value.splice(idx,1); activeIndex=Math.min(activeIndex, boxes.value.length-1); redraw();};
+        const addClass=()=>{const name=prompt('请输入新类别名称:'); if(name) classNames.value.push(name);};
+        const saveAnnotation=async()=>{if(!currentImage.value) return; if(!currentProject.value){showToast('请先选择项目', 'warning'); return;} openConfirm('确认保存当前标注？', async()=>{const payloadBoxes=boxes.value.map(b=>({x:b.x,y:b.y,w:b.w,h:b.h,class_id:b.class_id,class_name: (classNames.value[b.class_id]||('class_'+b.class_id))})); const fd=new FormData(); fd.append('project',currentProject.value); fd.append('image_name',currentImage.value.name); fd.append('boxes',JSON.stringify(payloadBoxes)); fd.append('classes',classNames.value.join(',')); const res=await fetch('/api/save_annotation',{method:'POST',body:fd}); if(res.ok){currentImage.value.annotated=true; refreshImages(); showToast('标注保存成功'); }});};
+        const deleteImage=async(name)=>{openConfirm('确认删除所选图片？', async()=>{const fd=new FormData(); fd.append('project',currentProject.value); fd.append('image_name',name); await fetch('/api/delete_image',{method:'POST',body:fd}); refreshImages(); showToast('删除成功');});};
+        const deleteSelected=async()=>{const names=Object.keys(selectedMap.value).filter(k=>selectedMap.value[k]); if(names.length===0) return; openConfirm('确认删除选中的 '+names.length+' 张图片？', async()=>{const fd=new FormData(); fd.append('project',currentProject.value); fd.append('names',JSON.stringify(names)); await fetch('/api/delete_images',{method:'POST',body:fd}); selectedMap.value={}; refreshImages(); showToast('批量删除成功');});};
+        return {isAllSelected, currentProject, images, currentImage, currentIndex, classNames, currentClass, canvas, boxes, selectedMap, uploadImage, uploadImages, uploadFolder, loadImage, prevImage, nextImage, firstImage, lastImage, mouseDown, mouseMove, mouseUp, removeBox, addClass, saveAnnotation, deleteImage, deleteSelected, confirmVisible, confirmText, openConfirm, doConfirm, cancelConfirm, setActive, chooseClass, toasts};
+    }
+}).mount('#app');
+</script>
+</body>
+</html>

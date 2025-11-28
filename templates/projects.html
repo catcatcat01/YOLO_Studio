@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>项目管理</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/@mdi/font@6.x/css/materialdesignicons.min.css" rel="stylesheet">
+    <style>
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1f2937; }
+        ::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 4px; }
+    </style>
+</head>
+<body class="bg-gray-900 text-white">
+<div id="app" class="h-screen p-8">
+    <div class="flex justify-between items-center mb-6">
+        <div class="text-xl font-semibold">项目管理</div>
+    </div>
+    <div class="space-y-6">
+        <!-- Create Project Card -->
+        <div class="bg-gray-800 rounded-lg shadow-lg overflow-hidden border border-gray-700">
+            <div class="bg-gray-750 px-6 py-4 border-b border-gray-700 flex items-center justify-between">
+                <h3 class="text-lg font-medium text-indigo-400 flex items-center gap-2">
+                    <i class="mdi mdi-folder-plus"></i> 创建新项目
+                </h3>
+            </div>
+            <div class="p-6">
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                    <div>
+                        <label class="block text-sm font-medium text-gray-400 mb-2">项目名称 <span class="text-red-500">*</span></label>
+                        <input v-model="newProject.name" placeholder="请输入项目名称" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-400 mb-2">创建人员</label>
+                        <input v-model="newProject.owner" placeholder="请输入创建者姓名" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-400 mb-2">项目成员</label>
+                        <input v-model="newProject.members" placeholder="多个成员用逗号分隔" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors">
+                    </div>
+                    <div>
+                        <label class="block text-sm font-medium text-gray-400 mb-2">项目描述</label>
+                        <input v-model="newProject.desc" placeholder="简要描述项目用途" class="w-full bg-gray-700 border border-gray-600 rounded-lg px-4 py-2.5 text-sm focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors">
+                    </div>
+                </div>
+                <div class="mt-6 flex justify-end">
+                    <button @click="createProject" class="bg-indigo-600 hover:bg-indigo-500 text-white px-6 py-2.5 rounded-lg text-sm font-medium shadow-lg shadow-indigo-600/20 transition-all flex items-center gap-2">
+                        <i class="mdi mdi-plus"></i> 立即创建
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-gray-800 rounded-lg p-6 shadow-lg">
+            <div class="flex items-center justify-between mb-4">
+                <h3 class="text-lg font-medium text-indigo-400">项目列表</h3>
+                <div class="flex items-center gap-2">
+                    <input v-model="projectSearch" placeholder="搜索项目/创建者/成员" class="bg-gray-700 rounded px-3 py-2 text-sm">
+                    <select v-model="pageSize" class="bg-gray-700 rounded px-2 py-2 text-sm">
+                        <option :value="5">5</option>
+                        <option :value="10">10</option>
+                        <option :value="20">20</option>
+                        <option :value="50">50</option>
+                    </select>
+                    <button @click="selectAllProjects(true)" class="bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded text-xs">全选</button>
+                    <button @click="selectAllProjects(false)" class="bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded text-xs">清空</button>
+                    <button @click="deleteSelectedProjects" class="bg-red-600 hover:bg-red-500 px-3 py-2 rounded text-xs">删除选中</button>
+                </div>
+            </div>
+            <div class="space-y-2">
+                <div v-for="p in pagedProjects" :key="p.name" class="bg-gray-700 rounded p-3 flex items-center gap-3">
+                    <input type="checkbox" v-model="selectedMap[p.name]" class="w-4 h-4">
+                    <div class="flex-1">
+                        <div class="font-medium">${ p.name }</div>
+                        <div class="text-xs text-gray-400">${ p.owner || '' } · ${ p.members?.join('、') || '' } · 图片数 ${ p.image_count }</div>
+                    </div>
+                    <a :href="'/annotate?project=' + encodeURIComponent(p.name)" class="bg-indigo-600 hover:bg-indigo-500 px-3 py-1 rounded text-xs">数据标注</a>
+                    <a :href="'/train?project=' + encodeURIComponent(p.name)" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-xs">模型训练</a>
+                    <a :href="'/results?project=' + encodeURIComponent(p.name)" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-xs">查看结果</a>
+                    <a :href="'/test?project=' + encodeURIComponent(p.name)" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-xs">模型测试</a>
+                    <button @click="confirmDeleteProject(p.name)" class="bg-red-600 hover:bg-red-500 px-3 py-1 rounded text-xs">删除项目</button>
+                </div>
+            </div>
+            <div class="flex items-center justify-center gap-2 mt-4">
+                <button @click="projectPage = 1" :disabled="projectPage===1" class="bg-gray-700 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1 rounded text-xs">首页</button>
+                <button @click="projectPage = Math.max(1, projectPage-1)" :disabled="projectPage===1" class="bg-gray-700 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1 rounded text-xs">上一页</button>
+                <span class="text-xs text-gray-400 min-w-[60px] text-center">${ projectPage } / ${ totalPages }</span>
+                <button @click="projectPage = Math.min(totalPages, projectPage+1)" :disabled="projectPage===totalPages" class="bg-gray-700 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1 rounded text-xs">下一页</button>
+                <button @click="projectPage = totalPages" :disabled="projectPage===totalPages" class="bg-gray-700 hover:bg-gray-600 disabled:opacity-50 disabled:cursor-not-allowed px-3 py-1 rounded text-xs">尾页</button>
+            </div>
+        </div>
+    </div>
+    <div v-if="confirmVisible" class="fixed inset-0 bg-black/60 flex items-center justify-center">
+        <div class="bg-gray-800 rounded-lg p-6 w-96">
+            <div class="text-lg font-medium mb-4">确认操作</div>
+            <div class="text-sm text-gray-300 mb-6">${ confirmText }</div>
+            <div class="flex justify-end gap-3">
+                <button @click="cancelConfirm" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded text-sm">取消</button>
+                <button @click="doConfirm" class="bg-red-600 hover:bg-red-500 px-4 py-2 rounded text-sm">确认</button>
+            </div>
+        </div>
+    </div>
+    <!-- Toast Container -->
+    <div class="fixed top-4 right-4 z-50 space-y-2 pointer-events-none">
+        <div v-for="t in toasts" :key="t.id" :class="{'bg-green-600':t.type==='success','bg-red-600':t.type==='error','bg-yellow-600':t.type==='warning'}" class="text-white px-4 py-3 rounded-lg shadow-xl flex items-center gap-3 min-w-[300px] transform transition-all duration-300 animate-fade-in pointer-events-auto border border-white/10">
+            <i :class="{'mdi-check-circle':t.type==='success','mdi-alert-circle':t.type==='error','mdi-alert':t.type==='warning'}" class="mdi text-xl"></i>
+            <span class="text-sm font-medium">${ t.msg }</span>
+        </div>
+    </div>
+</div>
+<style>
+    @keyframes fade-in { from { opacity: 0; transform: translateY(-20px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-fade-in { animation: fade-in 0.3s ease-out; }
+</style>
+<script>
+const { createApp, ref, computed } = Vue;
+createApp({
+    delimiters:['${','}'],
+    setup(){
+        const projects = ref([]);
+        const newProject = ref({ name:'', owner:'', members:'', desc:'' });
+        const projectSearch = ref('');
+        const pageSize = ref(5);
+        const projectPage = ref(1);
+        const filteredProjects = computed(()=>{const q=projectSearch.value.trim().toLowerCase(); if(!q) return projects.value; return projects.value.filter(p=>((p.name||'').toLowerCase().includes(q)||(p.owner||'').toLowerCase().includes(q)||((p.members||[]).join(',')).toLowerCase().includes(q)));});
+        const totalPages = computed(()=>Math.max(1, Math.ceil(filteredProjects.value.length / pageSize.value)));
+        const pagedProjects = computed(()=>{const start=(projectPage.value-1)*pageSize.value; return filteredProjects.value.slice(start, start+pageSize.value);});
+        const confirmVisible = ref(false); const confirmText = ref(''); let confirmAction=null;
+        const toasts = ref([]); let toastId = 0;
+        const showToast = (msg, type='success') => { const id = toastId++; toasts.value.push({id, msg, type}); setTimeout(() => { toasts.value = toasts.value.filter(t => t.id !== id); }, 3000); };
+        const openConfirm=(t,a)=>{confirmText.value=t; confirmAction=a; confirmVisible.value=true;};
+        const doConfirm=async()=>{if(confirmAction) await confirmAction(); confirmVisible.value=false;};
+        const cancelConfirm=()=>{confirmVisible.value=false;};
+        const loadProjects=async()=>{const res=await fetch('/api/projects'); projects.value=await res.json(); selectedMap.value = {}; };
+        const createProject=async()=>{
+            const name = newProject.value.name.trim();
+            if(!name){ showToast('项目名称不能为空', 'warning'); return; }
+            const fd=new FormData(); fd.append('project_name', name); fd.append('owner',newProject.value.owner); fd.append('members',newProject.value.members); fd.append('desc',newProject.value.desc); 
+            const res = await fetch('/api/projects/create',{method:'POST',body:fd}); 
+            if(!res.ok){
+                let msg='项目创建失败';
+                try { const err=await res.json(); msg = err.detail || msg; } catch(e) {}
+                showToast(msg, 'error');
+                return;
+            }
+            showToast('项目创建成功');
+            newProject.value = { name:'', owner:'', members:'', desc:'' };
+            await loadProjects();
+        };
+        const confirmDeleteProject=(name)=>{openConfirm('确认删除项目 '+name+' 及其数据/模型/测试结果？', async()=>{const fd=new FormData(); fd.append('project_name',name); await fetch('/api/projects/delete',{method:'POST',body:fd}); showToast('项目删除成功'); await loadProjects();});};
+        const selectedMap = ref({});
+        const selectAllProjects = (val) => { const m={}; projects.value.forEach(p=>{ m[p.name]=val; }); selectedMap.value = m; };
+        const deleteSelectedProjects = async () => {
+            const names = Object.keys(selectedMap.value).filter(k => selectedMap.value[k]);
+            if(names.length===0){ showToast('未选择项目', 'warning'); return; }
+            openConfirm('确认删除选中的 '+names.length+' 个项目？', async () => {
+                const fd=new FormData(); fd.append('projects', JSON.stringify(names));
+                const res = await fetch('/api/projects/delete_batch', { method:'POST', body: fd });
+                if(!res.ok){ let msg='批量删除失败'; try { const err=await res.json(); msg = err.detail || msg; } catch(e) {} showToast(msg, 'error'); return; }
+                showToast('项目批量删除成功');
+                selectedMap.value = {};
+                await loadProjects();
+            });
+        };
+        loadProjects();
+        return {projects,newProject,projectSearch,pageSize,projectPage,filteredProjects,pagedProjects,totalPages,createProject,confirmDeleteProject,confirmVisible,confirmText,openConfirm,doConfirm,cancelConfirm,toasts,selectedMap,selectAllProjects,deleteSelectedProjects};
+    }
+}).mount('#app');
+</script>
+</body>
+</html>

@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>模型训练与监控</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/@mdi/font@6.x/css/materialdesignicons.min.css" rel="stylesheet">
+    <style>
+        .terminal-box{background-color:#0d1117;color:#3fb950;font-family:'Consolas','Monaco',monospace;font-size:14px;height:400px;overflow-y:auto;border:1px solid #30363d;border-radius:6px;padding:16px;box-shadow:inset 0 0 10px #000}
+        .terminal-header{color:#8b949e;border-bottom:1px solid #30363d;padding-bottom:8px;margin-bottom:8px;display:flex}
+        .terminal-row{display:flex;margin-bottom:4px}
+        .t-col{flex:1}
+    </style>
+</head>
+<body class="bg-gray-900 text-white">
+<div id="app" class="h-screen flex flex-col">
+    <header class="h-14 bg-gray-800 border-b border-gray-700 flex items-center px-6 justify-between shrink-0">
+        <div class="text-lg font-semibold">模型训练与监控</div>
+        <a href="/" class="bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded text-sm">返回项目管理</a>
+    </header>
+    <div class="flex-1 overflow-y-auto p-8">
+    <div class="grid grid-cols-3 gap-6 mb-8">
+        <div class="bg-gray-800 rounded-lg p-6 shadow-lg">
+            <h3 class="text-lg font-medium mb-4 text-indigo-400">训练参数配置</h3>
+            <div class="space-y-4">
+                <div>
+                    <label class="block text-sm text-gray-400 mb-1">模型结构</label>
+                    <select v-model="trainConfig.model" class="w-full bg-gray-700 border-none rounded px-3 py-2 text-sm">
+                        <optgroup label="YOLOv11">
+                            <option value="yolo11n.pt">yolo11n.pt</option>
+                            <option value="yolo11s.pt">yolo11s.pt</option>
+                            <option value="yolo11m.pt">yolo11m.pt</option>
+                            <option value="yolo11l.pt">yolo11l.pt</option>
+                            <option value="yolo11x.pt">yolo11x.pt</option>
+                        </optgroup>
+                        <optgroup label="YOLOv8">
+                            <option value="yolov8n.pt">yolov8n.pt</option>
+                            <option value="yolov8s.pt">yolov8s.pt</option>
+                            <option value="yolov8m.pt">yolov8m.pt</option>
+                            <option value="yolov8l.pt">yolov8l.pt</option>
+                            <option value="yolov8x.pt">yolov8x.pt</option>
+                        </optgroup>
+                    </select>
+                </div>
+                <div>
+                    <label class="block text-sm text-gray-400 mb-1">项目名称</label>
+                    <input type="text" v-model="trainConfig.project" class="w-full bg-gray-700 border-none rounded px-3 py-2 text-sm" disabled>
+                </div>
+                <div class="grid grid-cols-2 gap-4">
+                    <div>
+                        <label class="block text-sm text-gray-400 mb-1">Epochs</label>
+                        <input type="number" v-model="trainConfig.epochs" class="w-full bg-gray-700 border-none rounded px-3 py-2 text-sm">
+                    </div>
+                    <div>
+                        <label class="block text-sm text-gray-400 mb-1">Batch Size</label>
+                        <input type="number" v-model="trainConfig.batch" class="w-full bg-gray-700 border-none rounded px-3 py-2 text-sm">
+                    </div>
+                </div>
+                <button @click="startTrain" :disabled="isTraining" :class="isTraining ? 'bg-gray-600 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-500'" class="w-full py-2 rounded font-medium transition">${ isTraining ? '训练进行中...' : '开始训练' }</button>
+            </div>
+        </div>
+        <div class="col-span-2 bg-gray-800 rounded-lg p-6 shadow-lg flex flex-col">
+            <div class="flex justify-between items-center mb-4">
+                <h3 class="text-lg font-medium text-green-400"><i class="mdi mdi-console"></i> 实时训练日志</h3>
+                <span class="text-xs bg-gray-700 px-2 py-1 rounded">WebSocket</span>
+            </div>
+            <div class="terminal-box" ref="terminal">
+                <div class="terminal-header">
+                    <div class="t-col">Epoch</div>
+                    <div class="t-col">Box Loss</div>
+                    <div class="t-col">Cls Loss</div>
+                    <div class="t-col">mAP@50</div>
+                </div>
+                <div v-for="(log, idx) in logs" :key="idx" class="terminal-row">
+                    <div class="t-col">${ log.epoch } / ${ log.total }</div>
+                    <div class="t-col">${ log.box_loss }</div>
+                    <div class="t-col">${ log.cls_loss }</div>
+                    <div class="t-col text-green-400 font-bold">${ log.map50 }</div>
+                </div>
+                <div v-if="logs.length === 0" class="text-gray-600 mt-4 text-center">等待训练任务启动...</div>
+            </div>
+            <div class="mt-4">
+                <div class="w-full bg-gray-700 rounded h-2">
+                    <div class="bg-indigo-600 h-2 rounded" :style="{width: progress + '%'}"></div>
+                </div>
+                <div class="text-xs text-gray-400 mt-1">${ Math.round(progress) }%</div>
+            </div>
+        </div>
+    </div>
+    <div class="bg-gray-800 rounded-lg p-6 shadow-lg">
+        <h3 class="text-lg font-medium mb-4 text-indigo-400">结果快速入口</h3>
+        <div class="flex gap-3">
+            <a :href="'/results?project=' + encodeURIComponent(trainConfig.project)" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded text-sm">查看训练结果</a>
+            <a :href="'/test?project=' + encodeURIComponent(trainConfig.project)" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded text-sm">前往模型测试</a>
+        </div>
+    </div>
+    <div class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+        <transition-group enter-active-class="transition ease-out duration-300" enter-from-class="transform translate-x-full opacity-0" enter-to-class="transform translate-x-0 opacity-100" leave-active-class="transition ease-in duration-200" leave-from-class="transform translate-x-0 opacity-100" leave-to-class="transform translate-x-full opacity-0">
+            <div v-for="toast in toasts" :key="toast.id" :class="{'bg-green-500': toast.type==='success', 'bg-red-500': toast.type==='error', 'bg-yellow-500': toast.type==='warning'}" class="text-white px-4 py-2 rounded shadow-lg pointer-events-auto flex items-center gap-2 min-w-[200px]">
+                <i :class="{'mdi-check-circle': toast.type==='success', 'mdi-alert-circle': toast.type==='error', 'mdi-alert': toast.type==='warning'}" class="mdi"></i>
+                <span>${ toast.msg }</span>
+            </div>
+        </transition-group>
+    </div>
+</div>
+<script>
+const { createApp, ref, onMounted, nextTick } = Vue;
+function getQuery(k){const u=new URL(window.location.href);return u.searchParams.get(k)||'';}
+createApp({
+    delimiters:['${','}'],
+    setup(){
+        const trainConfig = ref({ model:'yolo11n.pt', epochs:10, batch:16, project:getQuery('project') });
+        const isTraining = ref(false);
+        const logs = ref([]);
+        const terminal = ref(null);
+        const progress = ref(0);
+        const finishedProject = ref('');
+        const resultImage = ref(null);
+        
+        // Toast logic
+        const toasts = ref([]);
+        let toastId = 0;
+        const showToast = (msg, type='success') => {
+            const id = toastId++;
+            toasts.value.push({id, msg, type});
+            setTimeout(() => { toasts.value = toasts.value.filter(t => t.id !== id); }, 3000);
+        };
+
+        onMounted(()=>{initWebSocket();});
+        const startTrain=async()=>{
+            if(!trainConfig.value.project){ showToast('请先选择项目', 'warning'); return; }
+            isTraining.value=true; logs.value=[]; resultImage.value=null; 
+            const fd=new FormData(); fd.append('epochs',trainConfig.value.epochs); fd.append('batch',trainConfig.value.batch); fd.append('model',trainConfig.value.model); fd.append('project_name',trainConfig.value.project); 
+            await fetch('/api/train',{method:'POST',body:fd});
+            showToast('训练任务已启动');
+        };
+        const initWebSocket=()=>{
+            const protocol=window.location.protocol==='https:'?'wss:':'ws:'; 
+            const ws=new WebSocket(`${protocol}//${window.location.host}/ws`); 
+            ws.onmessage=(event)=>{
+                const data=JSON.parse(event.data); 
+                if(data.type==='log'){
+                    logs.value.push(data); 
+                    nextTick(()=>{if(terminal.value) terminal.value.scrollTop=terminal.value.scrollHeight;}); 
+                    progress.value=(data.epoch/data.total)*100; 
+                    if(data.project) finishedProject.value=data.project;
+                } else if(data.type==='finished'){
+                    isTraining.value=false; 
+                    resultImage.value=data.result_img+"?t="+new Date().getTime(); 
+                    if(data.project) finishedProject.value=data.project;
+                    showToast('训练已完成');
+                }
+            }
+        };
+        return {trainConfig,isTraining,logs,terminal,progress,finishedProject,resultImage,startTrain,toasts};
+    }
+}).mount('#app');
+</script>
+</body>
+</html>

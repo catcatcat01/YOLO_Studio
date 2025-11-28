@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>YOLO 全栈开发平台</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/@mdi/font@6.x/css/materialdesignicons.min.css" rel="stylesheet">
+    <style>
+        /* 自定义滚动条 */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #1f2937; }
+        ::-webkit-scrollbar-thumb { background: #4b5563; border-radius: 4px; }
+        
+        /* 画布容器 */
+        .canvas-container { position: relative; display: inline-block; overflow: hidden; border: 2px solid #374151; border-radius: 8px; }
+        canvas { cursor: crosshair; }
+        
+        /* 终端风格 */
+        .terminal-box {
+            background-color: #0d1117;
+            color: #3fb950;
+            font-family: 'Consolas', 'Monaco', monospace;
+            font-size: 14px;
+            height: 400px;
+            overflow-y: auto;
+            border: 1px solid #30363d;
+            border-radius: 6px;
+            padding: 16px;
+            box-shadow: inset 0 0 10px #000;
+        }
+        .terminal-header { color: #8b949e; border-bottom: 1px solid #30363d; padding-bottom: 8px; margin-bottom: 8px; display: flex;}
+        .terminal-row { display: flex; margin-bottom: 4px; animation: fadeIn 0.3s; }
+        .t-col { flex: 1; }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(5px); } to { opacity: 1; transform: translateY(0); } }
+    </style>
+</head>
+<body class="bg-gray-900 text-white h-screen flex overflow-hidden">
+
+    <div id="app" class="flex w-full">
+        
+        <div class="w-64 bg-gray-800 border-r border-gray-700 flex flex-col">
+            <div class="p-6 text-2xl font-bold text-indigo-500 flex items-center gap-2">
+                <i class="mdi mdi-cube-scan"></i> YOLO Studio
+            </div>
+            <nav class="flex-1 px-4 space-y-2">
+                <button @click="view = 'projects'" :class="{'bg-indigo-600': view==='projects', 'hover:bg-gray-700': view!=='projects'}" class="w-full text-left px-4 py-3 rounded transition flex items-center gap-3">
+                    <i class="mdi mdi-folder-plus"></i> 项目管理
+                </button>
+                <button @click="view = 'annotate'" :class="{'bg-indigo-600': view==='annotate', 'hover:bg-gray-700': view!=='annotate'}" class="w-full text-left px-4 py-3 rounded transition flex items-center gap-3">
+                    <i class="mdi mdi-vector-selection"></i> 数据标注
+                </button>
+                <button @click="view = 'train'" :class="{'bg-indigo-600': view==='train', 'hover:bg-gray-700': view!=='train'}" class="w-full text-left px-4 py-3 rounded transition flex items-center gap-3">
+                    <i class="mdi mdi-rocket-launch"></i> 模型训练
+                </button>
+                <button @click="view = 'results'" :class="{'bg-indigo-600': view==='results', 'hover:bg-gray-700': view!=='results'}" class="w-full text-left px-4 py-3 rounded transition flex items-center gap-3">
+                    <i class="mdi mdi-chart-box"></i> 训练结果
+                </button>
+                <button @click="view = 'test'" :class="{'bg-indigo-600': view==='test', 'hover:bg-gray-700': view!=='test'}" class="w-full text-left px-4 py-3 rounded transition flex items-center gap-3">
+                    <i class="mdi mdi-flask"></i> 模型测试
+                </button>
+            </nav>
+        </div>
+
+        <main class="flex-1 flex flex-col h-full overflow-hidden">
+            
+            <header class="h-16 bg-gray-800 border-b border-gray-700 flex items-center px-8 justify-between">
+                <h2 class="text-xl font-semibold">${ view === 'projects' ? '项目管理' : view === 'annotate' ? '图像标注工作台' : view === 'train' ? '模型训练与监控' : view === 'results' ? '训练结果与下载' : '模型测试' }</h2>
+                <div v-if="view === 'annotate'" class="flex gap-3 items-center">
+                    <span class="text-xs text-gray-400">当前项目：${ currentProject || '未选择' }</span>
+                    <input type="file" ref="fileInput" @change="uploadImage" class="hidden">
+                    <button @click="$refs.fileInput.click()" class="bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded text-sm">
+                        <i class="mdi mdi-upload"></i> 单张上传
+                    </button>
+                    <input type="file" ref="fileInputMulti" multiple @change="uploadImages" class="hidden">
+                    <button @click="$refs.fileInputMulti.click()" class="bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded text-sm">
+                        <i class="mdi mdi-upload-multiple"></i> 批量上传
+                    </button>
+                    <input type="file" ref="folderInput" webkitdirectory directory multiple @change="uploadFolder" class="hidden">
+                    <button @click="$refs.folderInput.click()" class="bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded text-sm">
+                        <i class="mdi mdi-folder-arrow-up"></i> 上传文件夹
+                    </button>
+                    <button @click="deleteSelected" class="bg-red-600 hover:bg-red-500 px-3 py-2 rounded text-sm">
+                        <i class="mdi mdi-delete"></i> 删除选中
+                    </button>
+                    <button @click="saveAnnotation" class="bg-green-600 hover:bg-green-500 px-3 py-2 rounded text-sm">
+                        <i class="mdi mdi-content-save"></i> 保存标注
+                    </button>
+                    <div class="text-xs text-gray-400">${ images.length ? (currentIndex + 1) : 0 } / ${ images.length }</div>
+                    <button @click="prevImage" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded text-xs">上一张(A)</button>
+                    <button @click="nextImage" class="bg-gray-700 hover:bg-gray-600 px-2 py-1 rounded text-xs">下一张(D)</button>
+                </div>
+            </header>
+
+            <div v-show="view === 'projects'" class="flex-1 p-8 overflow-y-auto">
+                <div class="bg-gray-800 rounded-lg p-6 shadow-lg mb-6">
+                    <h3 class="text-lg font-medium mb-4 text-indigo-400">创建新项目</h3>
+                    <div class="grid grid-cols-4 gap-4">
+                        <input v-model="newProject.name" placeholder="项目名称" class="bg-gray-700 rounded px-3 py-2 text-sm">
+                        <input v-model="newProject.owner" placeholder="创建人员" class="bg-gray-700 rounded px-3 py-2 text-sm">
+                        <input v-model="newProject.members" placeholder="成员(逗号分隔)" class="bg-gray-700 rounded px-3 py-2 text-sm">
+                        <input v-model="newProject.desc" placeholder="描述" class="bg-gray-700 rounded px-3 py-2 text-sm">
+                    </div>
+                    <div class="mt-4">
+                        <button @click="createProject" class="bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded text-sm">创建项目</button>
+                    </div>
+                </div>
+                <div class="bg-gray-800 rounded-lg p-6 shadow-lg">
+                    <div class="flex items-center justify-between mb-4">
+                        <h3 class="text-lg font-medium text-indigo-400">项目列表</h3>
+                        <div class="flex items-center gap-2">
+                            <input v-model="projectSearch" placeholder="搜索项目/创建者/成员" class="bg-gray-700 rounded px-3 py-2 text-sm">
+                            <select v-model="pageSize" class="bg-gray-700 rounded px-2 py-2 text-sm">
+                                <option :value="5">5</option>
+                                <option :value="10">10</option>
+                                <option :value="20">20</option>
+                                <option :value="50">50</option>
+                            </select>
+                        </div>
+                    </div>
+                    <div class="space-y-2">
+                        <div v-for="p in pagedProjects" :key="p.name" class="bg-gray-700 rounded p-3 flex items-center gap-3">
+                            <div class="flex-1">
+                                <div class="font-medium">${ p.name }</div>
+                                <div class="text-xs text-gray-400">${ p.owner || '' } · ${ p.members?.join('、') || '' } · 图片数 ${ p.image_count }</div>
+                            </div>
+                            <button @click="chooseProject(p.name)" class="bg-indigo-600 hover:bg-indigo-500 px-3 py-1 rounded text-xs">进入标注</button>
+                            <button @click="setTrainProject(p.name)" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-xs">进入训练</button>
+                            <button @click="openResults(p.name)" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-xs">查看结果</button>
+                            <button @click="openTest(p.name)" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-xs">模型测试</button>
+                            <button @click="confirmDeleteProject(p.name)" class="bg-red-600 hover:bg-red-500 px-3 py-1 rounded text-xs">删除项目</button>
+                        </div>
+                    </div>
+                    <div class="flex items-center justify-center gap-2 mt-4">
+                        <button @click="projectPage = Math.max(1, projectPage-1)" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-xs">上一页</button>
+                        <span class="text-xs text-gray-400">${ projectPage } / ${ totalPages }</span>
+                        <button @click="projectPage = Math.min(totalPages, projectPage+1)" class="bg-gray-700 hover:bg-gray-600 px-3 py-1 rounded text-xs">下一页</button>
+                    </div>
+                </div>
+            </div>
+
+            <div v-show="view === 'annotate'" class="flex-1 flex overflow-hidden">
+                <div class="w-56 bg-gray-800 border-r border-gray-700 overflow-y-auto p-2">
+                    <div v-for="img in images" :key="img.name"
+                         :class="{'bg-indigo-900 border-indigo-500': currentImage?.name === img.name}"
+                         class="p-2 mb-2 rounded border border-transparent hover:bg-gray-700 flex items-center gap-2">
+                        <input type="checkbox" v-model="selectedMap[img.name]">
+                        <span class="truncate text-xs cursor-pointer" @click="loadImage(img)">${ img.name }</span>
+                        <i v-if="img.annotated" class="mdi mdi-check-circle text-green-500 text-xs ml-auto"></i>
+                        <button class="text-red-400 text-xs" @click="deleteImage(img.name)"><i class="mdi mdi-trash-can"></i></button>
+                    </div>
+                </div>
+
+                <div class="flex-1 bg-gray-900 p-4 flex justify-center items-center relative">
+                    <div class="canvas-container">
+                        <canvas ref="canvas" @mousedown="mouseDown" @mousemove="mouseMove" @mouseup="mouseUp"></canvas>
+                    </div>
+                </div>
+
+                <div class="w-64 bg-gray-800 border-l border-gray-700 p-4">
+                    <h3 class="text-sm font-bold text-gray-400 mb-4">标注类别</h3>
+                    <div class="flex flex-wrap gap-2 mb-4">
+                        <span v-for="(cls, idx) in classNames" :key="idx" @click="currentClass = idx"
+                              :class="currentClass === idx ? 'bg-indigo-600 ring-2 ring-indigo-300' : 'bg-gray-700'"
+                              class="px-3 py-1 rounded text-xs cursor-pointer select-none">
+                            ${ cls }
+                        </span>
+                        <button @click="addClass" class="text-xs text-gray-400 hover:text-white">+ 新增</button>
+                    </div>
+                    
+                    <h3 class="text-sm font-bold text-gray-400 mb-2">当前图片对象</h3>
+                    <ul class="space-y-2">
+                        <li v-for="(box, idx) in boxes" :key="idx" class="flex justify-between items-center bg-gray-700 p-2 rounded text-xs">
+                            <span>${ classNames[box.class_id] }</span>
+                            <button @click="removeBox(idx)" class="text-red-400 hover:text-red-300"><i class="mdi mdi-close"></i></button>
+                        </li>
+                    </ul>
+                </div>
+            </div>
+
+            <div v-show="view === 'train'" class="flex-1 p-8 overflow-y-auto">
+                <div class="grid grid-cols-3 gap-6 mb-8">
+                    <div class="bg-gray-800 rounded-lg p-6 shadow-lg">
+                        <h3 class="text-lg font-medium mb-4 text-indigo-400">训练参数配置</h3>
+                        <div class="space-y-4">
+                            <div>
+                                <label class="block text-sm text-gray-400 mb-1">模型结构 (Model)</label>
+                                <select v-model="trainConfig.model" class="w-full bg-gray-700 border-none rounded px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-500">
+                                    <option value="yolo11n.pt">YOLO11 Nano (Fast)</option>
+                                    <option value="yolo11s.pt">YOLO11 Small</option>
+                                </select>
+                            </div>
+                            <div>
+                                <label class="block text-sm text-gray-400 mb-1">项目名称</label>
+                                <input type="text" v-model="trainConfig.project" class="w-full bg-gray-700 border-none rounded px-3 py-2 text-sm" :disabled="true">
+                            </div>
+                            <div class="grid grid-cols-2 gap-4">
+                                <div>
+                                    <label class="block text-sm text-gray-400 mb-1">Epochs</label>
+                                    <input type="number" v-model="trainConfig.epochs" class="w-full bg-gray-700 border-none rounded px-3 py-2 text-sm">
+                                </div>
+                                <div>
+                                    <label class="block text-sm text-gray-400 mb-1">Batch Size</label>
+                                    <input type="number" v-model="trainConfig.batch" class="w-full bg-gray-700 border-none rounded px-3 py-2 text-sm">
+                                </div>
+                            </div>
+                            <button @click="startTrain" :disabled="isTraining" 
+                                    :class="isTraining ? 'bg-gray-600 cursor-not-allowed' : 'bg-indigo-600 hover:bg-indigo-500'"
+                                    class="w-full py-2 rounded font-medium transition flex justify-center gap-2">
+                                <i v-if="isTraining" class="mdi mdi-loading mdi-spin"></i>
+                                ${ isTraining ? '训练进行中...' : '开始训练' }
+                            </button>
+                        </div>
+                    </div>
+
+                    <div class="col-span-2 bg-gray-800 rounded-lg p-6 shadow-lg flex flex-col">
+                        <div class="flex justify-between items-center mb-4">
+                            <h3 class="text-lg font-medium text-green-400"><i class="mdi mdi-console"></i> 实时训练日志</h3>
+                            <span class="text-xs bg-gray-700 px-2 py-1 rounded">WebSocket: Connected</span>
+                        </div>
+                        <div class="terminal-box" ref="terminal">
+                            <div class="terminal-header">
+                                <div class="t-col">Epoch</div>
+                                <div class="t-col">Box Loss</div>
+                                <div class="t-col">Cls Loss</div>
+                                <div class="t-col">mAP@50</div>
+                            </div>
+                            <div v-for="(log, idx) in logs" :key="idx" class="terminal-row">
+                                <div class="t-col">${ log.epoch } / ${ log.total }</div>
+                                <div class="t-col">${ log.box_loss }</div>
+                                <div class="t-col">${ log.cls_loss }</div>
+                                <div class="t-col text-green-400 font-bold">${ log.map50 }</div>
+                            </div>
+                            <div v-if="logs.length === 0" class="text-gray-600 mt-4 text-center">等待训练任务启动...</div>
+                        </div>
+                        <div class="mt-4">
+                            <div class="w-full bg-gray-700 rounded h-2">
+                                <div class="bg-indigo-600 h-2 rounded" :style="{width: progress + '%'}"></div>
+                            </div>
+                            <div class="text-xs text-gray-400 mt-1">${ Math.round(progress) }%</div>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <div v-show="view === 'results'" class="flex-1 p-8 overflow-y-auto">
+                <div class="bg-gray-800 rounded-lg p-6 shadow-lg">
+                    <h3 class="text-lg font-medium mb-4 text-indigo-400">训练结果评估</h3>
+                    <div class="bg-gray-900 p-4 rounded border border-gray-700 flex justify-center">
+                        <img v-if="resultImage" :src="resultImage" class="max-h-96 rounded" alt="Training Results">
+                        <span v-else class="text-gray-500 text-sm">无结果，请先完成训练</span>
+                    </div>
+                    <div class="flex gap-3 mt-4">
+                        <a :href="'/api/download_model?project=' + (currentProject || trainConfig.project)" class="bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded text-sm">下载模型</a>
+                        <button @click="refreshResult" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded text-sm">刷新结果</button>
+                    </div>
+                </div>
+            </div>
+            <div v-show="view === 'test'" class="flex-1 p-8 overflow-y-auto">
+                <div class="bg-gray-800 rounded-lg p-6 shadow-lg">
+                    <h3 class="text-lg font-medium mb-4 text-indigo-400">模型测试</h3>
+                    <div class="mb-4 text-sm text-gray-400">当前项目：${ currentProject || trainConfig.project || '未选择' }</div>
+                    <div class="flex items-center gap-4 mb-4">
+                        <label class="flex items-center gap-2 text-sm"><input type="radio" value="project" v-model="testSource"> 使用项目图片</label>
+                        <label class="flex items-center gap-2 text-sm"><input type="radio" value="upload" v-model="testSource"> 用户上传</label>
+                    </div>
+                    <div v-if="testSource==='upload'" class="mb-4">
+                        <input type="file" multiple ref="testInput" @change="testModel" class="hidden">
+                        <button @click="$refs.testInput.click()" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded text-sm">上传测试数据并预测</button>
+                    </div>
+                    <div v-else class="mb-4">
+                        <div class="grid grid-cols-5 gap-2 max-h-64 overflow-y-auto">
+                            <label v-for="img in images" :key="img.name" class="flex items-center gap-2 text-xs bg-gray-700 p-2 rounded">
+                                <input type="checkbox" v-model="selectedTestMap[img.name]">
+                                <span class="truncate">${ img.name }</span>
+                            </label>
+                        </div>
+                        <button @click="testModelFromProject" class="mt-3 bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded text-sm">开始预测</button>
+                    </div>
+                    <div class="grid grid-cols-4 gap-2 mt-4">
+                        <img v-for="u in testResults" :key="u" :src="u" class="rounded">
+                    </div>
+                </div>
+                </div>
+
+        </main>
+        <div v-if="confirmVisible" class="fixed inset-0 bg-black/60 flex items-center justify-center">
+            <div class="bg-gray-800 rounded-lg p-6 w-96">
+                <div class="text-lg font-medium mb-4">确认操作</div>
+                <div class="text-sm text-gray-300 mb-6">${ confirmText }</div>
+                <div class="flex justify-end gap-3">
+                    <button @click="cancelConfirm" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded text-sm">取消</button>
+                    <button @click="doConfirm" class="bg-red-600 hover:bg-red-500 px-4 py-2 rounded text-sm">确认</button>
+                </div>
+            </div>
+        </div>
+        <div class="fixed top-4 right-4 z-50 space-y-2">
+            <div v-for="t in toasts" :key="t.id" :class="t.type==='error' ? 'bg-red-600' : t.type==='warning' ? 'bg-yellow-600' : 'bg-gray-800'" class="px-4 py-2 rounded shadow text-sm">
+                ${ t.message }
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted, nextTick, computed } = Vue;
+
+        createApp({
+            // 配置 Vue 使用新的分隔符，避免冲突
+            delimiters: ['${', '}'],
+            
+            setup() {
+                const view = ref('projects');
+                const images = ref([]);
+                const currentImage = ref(null);
+                const currentIndex = ref(0);
+                const currentProject = ref('');
+                const projects = ref([]);
+                const projectSearch = ref('');
+                const pageSize = ref(5);
+                const projectPage = ref(1);
+                const filteredProjects = computed(() => {
+                    const q = projectSearch.value.trim().toLowerCase();
+                    if(!q) return projects.value;
+                    return projects.value.filter(p => (
+                        (p.name||'').toLowerCase().includes(q) ||
+                        (p.owner||'').toLowerCase().includes(q) ||
+                        ((p.members||[]).join(',')).toLowerCase().includes(q)
+                    ));
+                });
+                const totalPages = computed(() => Math.max(1, Math.ceil(filteredProjects.value.length / pageSize.value)));
+                const pagedProjects = computed(() => {
+                    const start = (projectPage.value - 1) * pageSize.value;
+                    return filteredProjects.value.slice(start, start + pageSize.value);
+                });
+                const newProject = ref({ name: '', owner: '', members: '', desc: '' });
+                const toasts = ref([]);
+                const showToast = (message, type = 'info') => {
+                    const id = Date.now() + Math.random();
+                    toasts.value.push({ id, message, type });
+                    setTimeout(() => { toasts.value = toasts.value.filter(t => t.id !== id); }, 3000);
+                };
+                const classNames = ref(['person', 'car', 'dog']); // 默认类别
+                const currentClass = ref(0);
+                
+                // Canvas 状态
+                const canvas = ref(null);
+                const boxes = ref([]);
+                let mode = null;
+                let startX, startY;
+                let dragStartX, dragStartY;
+                let selectedIndex = -1;
+                let resizeCorner = null;
+                let ctx = null;
+                let imgObj = new Image();
+
+                // 训练状态
+                const trainConfig = ref({ model: 'yolo11n.pt', epochs: 10, batch: 16, project: '' });
+                const isTraining = ref(false);
+                const logs = ref([]);
+                const resultImage = ref(null);
+                const terminal = ref(null);
+                const progress = ref(0);
+                const finishedProject = ref('');
+                const testResults = ref([]);
+                const selectedMap = ref({});
+
+                // 初始化
+                onMounted(() => {
+                    loadProjects();
+                    initWebSocket();
+                    window.addEventListener('keydown', (e) => {
+                        if(e.ctrlKey && e.key === 's') {
+                            e.preventDefault();
+                            saveAnnotation();
+                        }
+                        if(e.key.toLowerCase() === 'a') prevImage();
+                        if(e.key.toLowerCase() === 'd') nextImage();
+                    });
+                });
+
+                const confirmVisible = ref(false);
+                const confirmText = ref('');
+                let confirmAction = null;
+                const openConfirm = (text, action) => { confirmText.value = text; confirmAction = action; confirmVisible.value = true; };
+                const doConfirm = async () => { if(confirmAction) await confirmAction(); confirmVisible.value = false; };
+                const cancelConfirm = () => { confirmVisible.value = false; };
+
+                const loadProjects = async () => {
+                    const res = await fetch('/api/projects');
+                    projects.value = await res.json();
+                };
+
+                const chooseProject = async (name) => {
+                    currentProject.value = name;
+                    trainConfig.value.project = name;
+                    await refreshImages();
+                    await loadClasses();
+                    view.value = 'annotate';
+                };
+
+                const setTrainProject = (name) => { currentProject.value = name; trainConfig.value.project = name; view.value = 'train'; };
+                const openResults = (name) => { currentProject.value = name; refreshResult(); view.value = 'results'; };
+                const openTest = async (name) => { currentProject.value = name; testResults.value = []; await refreshImages(); view.value = 'test'; };
+
+                const createProject = async () => {
+                    const name = newProject.value.name.trim();
+                    if(!name) { showToast('项目名称不能为空', 'warning'); return; }
+                    const fd = new FormData();
+                    fd.append('project_name', name);
+                    fd.append('owner', newProject.value.owner);
+                    fd.append('members', newProject.value.members);
+                    fd.append('desc', newProject.value.desc);
+                    const res = await fetch('/api/projects/create', { method: 'POST', body: fd });
+                    if(!res.ok){
+                        let msg = '项目创建失败';
+                        try { const err = await res.json(); msg = err.detail || msg; } catch(e) {}
+                        showToast(msg, 'error');
+                        return;
+                    }
+                    showToast('项目创建成功');
+                    newProject.value = { name: '', owner: '', members: '', desc: '' };
+                    await loadProjects();
+                };
+
+                const confirmDeleteProject = (name) => {
+                    openConfirm('确认删除项目 ' + name + ' 及其数据/模型/测试结果？', async () => {
+                        const fd = new FormData();
+                        fd.append('project_name', name);
+                        await fetch('/api/projects/delete', { method: 'POST', body: fd });
+                        await loadProjects();
+                    });
+                };
+
+                const refreshImages = async () => {
+                    if(!currentProject.value) { images.value = []; return; }
+                    const res = await fetch('/api/images?project=' + encodeURIComponent(currentProject.value));
+                    images.value = await res.json();
+                };
+
+                const loadClasses = async () => {
+                    if(!currentProject.value) return;
+                    const res = await fetch('/api/classes?project=' + encodeURIComponent(currentProject.value));
+                    const out = await res.json();
+                    if(out.classes) classNames.value = out.classes.split(',');
+                };
+
+                const deleteImage = async (name) => {
+                    openConfirm('确认删除所选图片？', async () => {
+                        const fd = new FormData();
+                        fd.append('project', currentProject.value);
+                        fd.append('image_name', name);
+                        await fetch('/api/delete_image', { method: 'POST', body: fd });
+                        refreshImages();
+                    });
+                };
+
+                const deleteSelected = async () => {
+                    const names = Object.keys(selectedMap.value).filter(k => selectedMap.value[k]);
+                    if(names.length===0) return;
+                    openConfirm('确认删除选中的 ' + names.length + ' 张图片？', async () => {
+                        const fd = new FormData();
+                        fd.append('project', currentProject.value);
+                        fd.append('names', JSON.stringify(names));
+                        await fetch('/api/delete_images', { method: 'POST', body: fd });
+                        selectedMap.value = {};
+                        refreshImages();
+                    });
+                };
+
+                // --- 标注逻辑 ---
+                const uploadImage = async (e) => {
+                    if(!currentProject.value) { alert('请先选择项目'); return; }
+                    const file = e.target.files[0];
+                    if(!file) return;
+                    const fd = new FormData();
+                    fd.append('project', currentProject.value);
+                    fd.append('file', file);
+                    await fetch('/api/upload', { method: 'POST', body: fd });
+                    refreshImages();
+                };
+
+                const uploadImages = async (e) => {
+                    if(!currentProject.value) { alert('请先选择项目'); return; }
+                    const fd = new FormData();
+                    fd.append('project', currentProject.value);
+                    for(const f of e.target.files) fd.append('files', f);
+                    await fetch('/api/upload_images', { method: 'POST', body: fd });
+                    refreshImages();
+                };
+
+                const uploadFolder = async (e) => {
+                    if(!currentProject.value) { alert('请先选择项目'); return; }
+                    const fd = new FormData();
+                    fd.append('project', currentProject.value);
+                    for(const f of e.target.files) if(/\.(png|jpe?g)$/i.test(f.name)) fd.append('files', f);
+                    await fetch('/api/upload_images', { method: 'POST', body: fd });
+                    refreshImages();
+                };
+
+                const loadImage = (img) => {
+                    currentImage.value = img;
+                    currentIndex.value = images.value.findIndex(i => i.name === img.name);
+                    boxes.value = []; 
+                    imgObj.src = img.url;
+                    imgObj.onload = () => {
+                        ctx = canvas.value.getContext('2d');
+                        canvas.value.width = imgObj.width;
+                        canvas.value.height = imgObj.height;
+                        redraw();
+                    };
+                };
+
+                const prevImage = () => {
+                    if(images.value.length === 0) return;
+                    currentIndex.value = Math.max(0, currentIndex.value - 1);
+                    loadImage(images.value[currentIndex.value]);
+                };
+                const nextImage = () => {
+                    if(images.value.length === 0) return;
+                    currentIndex.value = Math.min(images.value.length - 1, currentIndex.value + 1);
+                    loadImage(images.value[currentIndex.value]);
+                };
+
+                const mouseToCanvas = (e) => {
+                    const rect = canvas.value.getBoundingClientRect();
+                    const scaleX = canvas.value.width / rect.width;
+                    const scaleY = canvas.value.height / rect.height;
+                    const x = (e.clientX - rect.left) * scaleX;
+                    const y = (e.clientY - rect.top) * scaleY;
+                    return {x, y};
+                };
+
+                const findHit = (x, y) => {
+                    const t = 8;
+                    for(let i=boxes.value.length-1; i>=0; i--){
+                        const b = boxes.value[i];
+                        if(x>=b.x && x<=b.x+b.w && y>=b.y && y<=b.y+b.h){
+                            const nearTL = Math.abs(x-b.x)<=t && Math.abs(y-b.y)<=t;
+                            const nearTR = Math.abs(x-(b.x+b.w))<=t && Math.abs(y-b.y)<=t;
+                            const nearBL = Math.abs(x-b.x)<=t && Math.abs(y-(b.y+b.h))<=t;
+                            const nearBR = Math.abs(x-(b.x+b.w))<=t && Math.abs(y-(b.y+b.h))<=t;
+                            if(nearTL) return {i, corner:'tl'};
+                            if(nearTR) return {i, corner:'tr'};
+                            if(nearBL) return {i, corner:'bl'};
+                            if(nearBR) return {i, corner:'br'};
+                            return {i, corner:null};
+                        }
+                    }
+                    return null;
+                };
+
+                const mouseDown = (e) => {
+                    if(!currentImage.value) return;
+                    const {x, y} = mouseToCanvas(e);
+                    startX = x; startY = y;
+                    const hit = findHit(x, y);
+                    if(hit){
+                        selectedIndex = hit.i;
+                        resizeCorner = hit.corner;
+                        if(resizeCorner){
+                            mode = 'resize';
+                        } else {
+                            mode = 'move';
+                            dragStartX = x - boxes.value[selectedIndex].x;
+                            dragStartY = y - boxes.value[selectedIndex].y;
+                        }
+                    } else {
+                        mode = 'draw';
+                    }
+                };
+
+                const mouseMove = (e) => {
+                    if(!mode) return;
+                    const {x, y} = mouseToCanvas(e);
+                    if(mode === 'draw'){
+                        redraw();
+                        ctx.strokeStyle = '#4f46e5';
+                        ctx.lineWidth = 3;
+                        ctx.strokeRect(startX, startY, x - startX, y - startY);
+                    } else if(mode === 'move'){
+                        const b = boxes.value[selectedIndex];
+                        b.x = x - dragStartX;
+                        b.y = y - dragStartY;
+                        redraw();
+                    } else if(mode === 'resize'){
+                        const b = boxes.value[selectedIndex];
+                        if(resizeCorner==='tl'){ b.w = (b.x+b.w) - x; b.h = (b.y+b.h) - y; b.x = x; b.y = y; }
+                        if(resizeCorner==='tr'){ b.w = x - b.x; b.h = (b.y+b.h) - y; b.y = y; }
+                        if(resizeCorner==='bl'){ b.w = (b.x+b.w) - x; b.h = y - b.y; b.x = x; }
+                        if(resizeCorner==='br'){ b.w = x - b.x; b.h = y - b.y; }
+                        redraw();
+                    }
+                };
+
+                const mouseUp = (e) => {
+                    if(!mode) return;
+                    if(mode === 'draw'){
+                        const {x, y} = mouseToCanvas(e);
+                        let w = x - startX;
+                        let h = y - startY;
+                        let nx = startX;
+                        let ny = startY;
+                        if(w < 0) { nx = x; w = -w; }
+                        if(h < 0) { ny = y; h = -h; }
+                        if(w > 5 && h > 5) boxes.value.push({ x: nx, y: ny, w, h, class_id: currentClass.value });
+                        redraw();
+                    }
+                    mode = null;
+                    selectedIndex = -1;
+                    resizeCorner = null;
+                };
+
+                const redraw = () => {
+                    if(!ctx) return;
+                    ctx.drawImage(imgObj, 0, 0);
+                    boxes.value.forEach(box => {
+                        ctx.strokeStyle = box.class_id === currentClass.value ? '#4f46e5' : '#fca5a5';
+                        ctx.lineWidth = 2;
+                        ctx.strokeRect(box.x, box.y, box.w, box.h);
+                        
+                        ctx.fillStyle = ctx.strokeStyle;
+                        ctx.fillRect(box.x, box.y - 20, 60, 20);
+                        ctx.fillStyle = 'white';
+                        ctx.font = '12px Arial';
+                        ctx.fillText(classNames.value[box.class_id], box.x + 5, box.y - 5);
+                        const s = 6;
+                        ctx.fillStyle = '#10b981';
+                        ctx.fillRect(box.x - s/2, box.y - s/2, s, s);
+                        ctx.fillRect(box.x + box.w - s/2, box.y - s/2, s, s);
+                        ctx.fillRect(box.x - s/2, box.y + box.h - s/2, s, s);
+                        ctx.fillRect(box.x + box.w - s/2, box.y + box.h - s/2, s, s);
+                    });
+                };
+
+                const removeBox = (idx) => {
+                    boxes.value.splice(idx, 1);
+                    redraw();
+                };
+
+                const addClass = () => {
+                    const name = prompt("请输入新类别名称:");
+                    if(name) classNames.value.push(name);
+                };
+
+                const saveAnnotation = async () => {
+                    if(!currentImage.value) return;
+                    if(!currentProject.value) { alert('请先选择项目'); return; }
+                    openConfirm('确认保存当前标注？', async () => {
+                        const fd = new FormData();
+                        fd.append('project', currentProject.value);
+                        fd.append('image_name', currentImage.value.name);
+                        fd.append('boxes', JSON.stringify(boxes.value));
+                        fd.append('classes', classNames.value.join(','));
+                        const res = await fetch('/api/save_annotation', { method: 'POST', body: fd });
+                        if(res.ok) {
+                            currentImage.value.annotated = true;
+                            refreshImages();
+                        }
+                    });
+                };
+
+                // --- 训练逻辑 ---
+                const startTrain = async () => {
+                    if(!trainConfig.value.project) { alert('请先在项目管理或标注中选择项目'); return; }
+                    isTraining.value = true;
+                    logs.value = [];
+                    resultImage.value = null;
+                    
+                    const fd = new FormData();
+                    fd.append('epochs', trainConfig.value.epochs);
+                    fd.append('batch', trainConfig.value.batch);
+                    fd.append('model', trainConfig.value.model);
+                    fd.append('project_name', trainConfig.value.project);
+                    
+                    await fetch('/api/train', { method: 'POST', body: fd });
+                };
+
+                const initWebSocket = () => {
+                    const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+                    const ws = new WebSocket(`${protocol}//${window.location.host}/ws`);
+                    
+                    ws.onmessage = (event) => {
+                        const data = JSON.parse(event.data);
+                        if(data.type === 'log') {
+                            logs.value.push(data);
+                            // 自动滚动到底部
+                            nextTick(() => {
+                                if(terminal.value) terminal.value.scrollTop = terminal.value.scrollHeight;
+                            });
+                            progress.value = (data.epoch / data.total) * 100;
+                            if(data.project) finishedProject.value = data.project;
+                        } else if (data.type === 'finished') {
+                            isTraining.value = false;
+                            // 加时间戳防缓存
+                            resultImage.value = data.result_img + "?t=" + new Date().getTime();
+                            if(data.project) finishedProject.value = data.project;
+                        }
+                    };
+                };
+
+                    const testModel = async (e) => {
+                    const fd = new FormData();
+                    const proj = currentProject.value || trainConfig.value.project;
+                    fd.append('project', proj);
+                    fd.append('weights_project', proj);
+                    for(const f of e.target.files) fd.append('files', f);
+                    const res = await fetch('/api/test_infer', { method: 'POST', body: fd });
+                    if(!res.ok){
+                        let msg = '测试失败';
+                        try { const err = await res.json(); msg = err.detail || msg; } catch(e) {}
+                        showToast(msg, 'error');
+                        return;
+                    }
+                    const out = await res.json();
+                    testResults.value = out.urls || [];
+                };
+
+                const refreshResult = async () => {
+                    if(!(currentProject.value || trainConfig.value.project)) return;
+                    const name = currentProject.value || trainConfig.value.project;
+                    const res = await fetch('/api/project_result?project=' + encodeURIComponent(name));
+                    const out = await res.json();
+                    resultImage.value = out.result_img ? (out.result_img + '?t=' + Date.now()) : null;
+                };
+
+                const testSource = ref('project');
+                const selectedTestMap = ref({});
+                    const testModelFromProject = async () => {
+                    const names = Object.keys(selectedTestMap.value).filter(k => selectedTestMap.value[k]);
+                    if(names.length===0) { showToast('请至少选择一张图片', 'warning'); return; }
+                    const fd = new FormData();
+                    const proj = currentProject.value || trainConfig.value.project;
+                    fd.append('project', proj);
+                    fd.append('weights_project', proj);
+                    fd.append('names', JSON.stringify(names));
+                    const res = await fetch('/api/test_infer_project', { method: 'POST', body: fd });
+                    if(!res.ok){
+                        let msg = '测试失败';
+                        try { const err = await res.json(); msg = err.detail || msg; } catch(e) {}
+                        showToast(msg, 'error');
+                        return;
+                    }
+                    const out = await res.json();
+                    testResults.value = out.urls || [];
+                };
+
+                return {
+                    view, images, currentImage, currentIndex, classNames, currentClass,
+                    canvas, boxes, mouseDown, mouseMove, mouseUp, uploadImage, uploadImages, uploadFolder, loadImage, prevImage, nextImage, removeBox, addClass, saveAnnotation, deleteImage, deleteSelected,
+                    trainConfig, isTraining, logs, resultImage, startTrain, terminal, progress, finishedProject, testModel, testResults, selectedMap,
+                    projects, newProject, createProject, chooseProject, setTrainProject, openResults, openTest, currentProject, loadProjects, refreshImages, refreshResult,
+                    projectSearch, pageSize, projectPage, filteredProjects, pagedProjects, totalPages, confirmDeleteProject, testSource, selectedTestMap, testModelFromProject,
+                    confirmVisible, confirmText, openConfirm, doConfirm, cancelConfirm
+                };
+            }
+        }).mount('#app');
+    </script>
+    </body>
+    </html>

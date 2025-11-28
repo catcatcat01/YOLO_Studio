@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>训练结果与下载</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/@mdi/font@6.x/css/materialdesignicons.min.css" rel="stylesheet">
+</head>
+<body class="bg-gray-900 text-white">
+<div id="app" class="h-screen flex flex-col">
+    <header class="h-14 bg-gray-800 border-b border-gray-700 flex items-center px-6 justify-between shrink-0">
+        <div class="text-lg font-semibold">训练结果与下载</div>
+        <a href="/" class="bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded text-sm">返回项目管理</a>
+    </header>
+    <div class="flex-1 overflow-y-auto p-8">
+    <div class="bg-gray-800 rounded-lg p-6 shadow-lg">
+        <div class="mb-4 text-sm text-gray-400">当前项目：${ project || '未选择' }</div>
+        <div class="bg-gray-900 p-4 rounded border border-gray-700 flex justify-center">
+            <img v-if="resultImage" :src="resultImage" class="max-h-96 rounded" alt="Training Results">
+            <span v-else class="text-gray-500 text-sm">无结果，请先完成训练</span>
+        </div>
+        <div class="flex gap-3 mt-4">
+            <a :href="'/api/download_model?project=' + encodeURIComponent(project)" class="bg-indigo-600 hover:bg-indigo-500 px-4 py-2 rounded text-sm">下载模型</a>
+            <button @click="refreshResult" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded text-sm">刷新结果</button>
+            <a :href="'/test?project=' + encodeURIComponent(project)" class="bg-gray-700 hover:bg-gray-600 px-4 py-2 rounded text-sm">前往模型测试</a>
+        </div>
+    </div>
+    <div class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+        <transition-group enter-active-class="transition ease-out duration-300" enter-from-class="transform translate-x-full opacity-0" enter-to-class="transform translate-x-0 opacity-100" leave-active-class="transition ease-in duration-200" leave-from-class="transform translate-x-0 opacity-100" leave-to-class="transform translate-x-full opacity-0">
+            <div v-for="toast in toasts" :key="toast.id" :class="{'bg-green-500': toast.type==='success', 'bg-red-500': toast.type==='error', 'bg-yellow-500': toast.type==='warning'}" class="text-white px-4 py-2 rounded shadow-lg pointer-events-auto flex items-center gap-2 min-w-[200px]">
+                <i :class="{'mdi-check-circle': toast.type==='success', 'mdi-alert-circle': toast.type==='error', 'mdi-alert': toast.type==='warning'}" class="mdi"></i>
+                <span>${ toast.msg }</span>
+            </div>
+        </transition-group>
+    </div>
+</div>
+<script>
+const { createApp, ref } = Vue;
+function getQuery(k){const u=new URL(window.location.href);return u.searchParams.get(k)||'';}
+createApp({
+    delimiters:['${','}'],
+    setup(){
+        const project = ref(getQuery('project'));
+        const resultImage = ref(null);
+        
+        // Toast logic
+        const toasts = ref([]);
+        let toastId = 0;
+        const showToast = (msg, type='success') => {
+            const id = toastId++;
+            toasts.value.push({id, msg, type});
+            setTimeout(() => { toasts.value = toasts.value.filter(t => t.id !== id); }, 3000);
+        };
+
+        const refreshResult=async()=>{
+            if(!project.value) return; 
+            const res=await fetch('/api/project_result?project='+encodeURIComponent(project.value)); 
+            const out=await res.json(); 
+            resultImage.value=out.result_img? (out.result_img+'?t='+Date.now()):null;
+            showToast('结果已刷新');
+        };
+        
+        refreshResult();
+        return {project,resultImage,refreshResult,toasts};
+    }
+}).mount('#app');
+</script>
+</body>
+</html>

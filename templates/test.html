@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh">
+<head>
+    <meta charset="UTF-8">
+    <title>模型测试</title>
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://cdn.jsdelivr.net/npm/@mdi/font@6.x/css/materialdesignicons.min.css" rel="stylesheet">
+</head>
+<body class="bg-gray-900 text-white">
+<div id="app" class="h-screen flex flex-col bg-gray-900 text-white overflow-hidden">
+    <!-- Header -->
+    <header class="h-14 bg-gray-800 border-b border-gray-700 flex items-center px-6 justify-between shrink-0">
+        <div class="flex items-center gap-2">
+            <span class="text-lg font-semibold">模型测试</span>
+            <span class="text-xs px-2 py-0.5 rounded bg-indigo-600 text-indigo-100">Test Mode</span>
+        </div>
+        <a href="/" class="bg-gray-700 hover:bg-gray-600 px-3 py-2 rounded text-sm">返回项目管理</a>
+    </header>
+
+    <!-- Main Layout -->
+    <div class="flex-1 flex overflow-hidden">
+        <!-- Sidebar -->
+        <aside class="w-80 bg-gray-800 border-r border-gray-700 flex flex-col">
+            <div class="p-6 space-y-6">
+                <!-- Project Selection -->
+                <div>
+                    <label class="block text-xs font-medium text-gray-400 uppercase tracking-wider mb-2">选择项目</label>
+                    <div ref="projBox" class="relative">
+                        <button @click="dropdownOpen=!dropdownOpen" :disabled="testSource==='upload'" class="w-full bg-gray-700 border border-gray-600 text-white text-sm rounded-lg px-3 py-2 flex items-center justify-between disabled:opacity-50 disabled:cursor-not-allowed">
+                            <span class="truncate">${ selectedProject || '请选择项目' }</span>
+                            <span class="mdi mdi-chevron-down text-gray-400"></span>
+                        </button>
+                        <div v-if="dropdownOpen" class="absolute left-0 right-0 mt-1 bg-gray-800 border border-gray-700 rounded-lg shadow-xl z-10 max-h-64 overflow-y-auto">
+                            <div v-for="p in projects" :key="p.name" @click="selectedProject=p.name; dropdownOpen=false; loadProjectImages()" class="px-3 py-1.5 text-sm text-gray-200 hover:bg-gray-700 cursor-pointer flex items-center justify-between">
+                                <span class="truncate">${ p.name }</span>
+                                <i v-if="selectedProject===p.name" class="mdi mdi-check text-indigo-400"></i>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Data Source -->
+                <div>
+                    <label class="block text-xs font-medium text-gray-400 uppercase tracking-wider mb-2">数据来源</label>
+                    <div class="flex bg-gray-700 p-1 rounded-lg">
+                        <label class="flex-1 text-center cursor-pointer py-1.5 px-3 rounded-md text-sm transition-all"
+                            :class="testSource==='project' ? 'bg-indigo-600 text-white shadow' : 'text-gray-400 hover:text-white'">
+                            <input type="radio" value="project" v-model="testSource" class="hidden">
+                            项目图片
+                        </label>
+                        <label class="flex-1 text-center cursor-pointer py-1.5 px-3 rounded-md text-sm transition-all"
+                            :class="testSource==='upload' ? 'bg-indigo-600 text-white shadow' : 'text-gray-400 hover:text-white'">
+                            <input type="radio" value="upload" v-model="testSource" class="hidden">
+                            本地上传
+                        </label>
+                    </div>
+                </div>
+
+                <!-- Upload Action -->
+                <div v-if="testSource==='upload'" class="pt-4 border-t border-gray-700">
+                    <input type="file" multiple ref="testInput" @change="testModelUpload" class="hidden">
+                    <button @click="$refs.testInput.click()" :disabled="!modelHasWeights" class="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-3 rounded-lg transition-colors shadow-lg shadow-indigo-500/20">
+                        <span class="mdi mdi-cloud-upload"></span>
+                        上传并测试
+                    </button>
+                    <p class="text-xs text-gray-500 mt-2 text-center">支持多张图片批量上传</p>
+                </div>
+
+                 <!-- Project Action -->
+                <div v-if="testSource==='project'" class="pt-4 border-t border-gray-700">
+                     <button @click="testModelFromProject" :disabled="!modelHasWeights" class="w-full flex items-center justify-center gap-2 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white px-4 py-3 rounded-lg transition-colors shadow-lg shadow-indigo-500/20">
+                        <span class="mdi mdi-play-circle-outline"></span>
+                        开始测试
+                    </button>
+                    <p class="text-xs text-gray-500 mt-2 text-center">测试选中的项目图片</p>
+                </div>
+            </div>
+        </aside>
+
+        <!-- Content Area -->
+        <main class="flex-1 flex flex-col bg-gray-900 overflow-hidden relative">
+            
+            <!-- Project Image Selection Panel (if project source) -->
+            <div v-if="testSource==='project'" class="h-1/3 min-h-[200px] border-b border-gray-700 flex flex-col bg-gray-800/50">
+                <div class="px-6 py-3 border-b border-gray-700 flex items-center justify-between bg-gray-800">
+                    <div class="text-sm font-medium text-gray-300">待测图片列表 <span class="text-gray-500">(${ projectImages.length })</span></div>
+                    <div class="flex gap-2">
+                        <button @click="selectAll(true)" class="text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 px-3 py-1.5 rounded transition-colors">全选</button>
+                        <button @click="selectAll(false)" class="text-xs bg-gray-700 hover:bg-gray-600 text-gray-300 px-3 py-1.5 rounded transition-colors">清空</button>
+                    </div>
+                </div>
+                <div class="flex-1 overflow-y-auto p-4">
+                    <div class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-6 gap-3">
+                        <label v-for="img in projectImages" :key="img.name" 
+                            class="cursor-pointer group relative flex items-center gap-3 p-3 rounded-lg border transition-all"
+                            :class="selectedTestMap[img.name] ? 'bg-indigo-900/30 border-indigo-500/50' : 'bg-gray-800 border-gray-700 hover:border-gray-600'">
+                            <div class="relative flex items-center justify-center">
+                                <input type="checkbox" v-model="selectedTestMap[img.name]" class="w-4 h-4 text-indigo-600 rounded focus:ring-indigo-500 border-gray-600 bg-gray-700">
+                            </div>
+                            <span class="text-sm text-gray-300 truncate select-none">${ img.name }</span>
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Results Panel -->
+            <div class="flex-1 flex flex-col overflow-hidden bg-gray-900">
+                <!-- Summary Stats -->
+                <div v-if="summary" class="px-6 py-4 bg-gray-800/30 border-b border-gray-800 grid grid-cols-4 gap-4">
+                    <div class="bg-gray-800 rounded-lg p-3 border border-gray-700">
+                        <div class="text-xs text-gray-500 mb-1">准确率 (Precision)</div>
+                        <div class="text-2xl font-bold text-green-400">${ (summary.precision * 100).toFixed(1) }<span class="text-sm text-gray-500 ml-1">%</span></div>
+                    </div>
+                    <div class="bg-gray-800 rounded-lg p-3 border border-gray-700">
+                        <div class="text-xs text-gray-500 mb-1">召回率 (Recall)</div>
+                        <div class="text-2xl font-bold text-blue-400">${ (summary.recall * 100).toFixed(1) }<span class="text-sm text-gray-500 ml-1">%</span></div>
+                    </div>
+                    <div class="bg-gray-800 rounded-lg p-3 border border-gray-700">
+                        <div class="text-xs text-gray-500 mb-1">F1 Score</div>
+                        <div class="text-2xl font-bold text-purple-400">${ (2 * summary.precision * summary.recall / (summary.precision + summary.recall + 0.00001) * 100).toFixed(1) }<span class="text-sm text-gray-500 ml-1">%</span></div>
+                    </div>
+                     <div class="bg-gray-800 rounded-lg p-3 border border-gray-700 flex items-center justify-around">
+                        <div class="text-center">
+                            <div class="text-xs text-gray-500">TP</div>
+                            <div class="font-mono font-bold text-gray-200">${ summary.tp }</div>
+                        </div>
+                        <div class="w-px h-8 bg-gray-700"></div>
+                         <div class="text-center">
+                            <div class="text-xs text-gray-500">FP</div>
+                            <div class="font-mono font-bold text-red-400">${ summary.fp }</div>
+                        </div>
+                        <div class="w-px h-8 bg-gray-700"></div>
+                         <div class="text-center">
+                            <div class="text-xs text-gray-500">FN</div>
+                            <div class="font-mono font-bold text-orange-400">${ summary.fn }</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Results Grid -->
+                <div class="flex-1 overflow-y-auto p-6">
+                    <div v-if="testResults.length === 0" class="h-full flex flex-col items-center justify-center text-gray-500 opacity-50">
+                        <span class="mdi mdi-image-search text-6xl mb-4"></span>
+                        <p>暂无测试结果，请开始测试</p>
+                    </div>
+                    <div v-else class="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-4">
+                        <div v-for="(u,idx) in testResults" :key="u" class="bg-gray-800 rounded-lg overflow-hidden border border-gray-700 shadow-lg hover:border-gray-600 transition-all group">
+                            <div class="relative aspect-video bg-gray-900 overflow-hidden">
+                                <img :src="u" class="w-full h-full object-contain transition-transform duration-300 group-hover:scale-105" loading="lazy">
+                                <div class="absolute top-2 right-2 bg-black/70 backdrop-blur px-2 py-0.5 rounded text-xs text-white font-mono">
+                                    ${ details[idx].pred_count } detections
+                                </div>
+                            </div>
+                            <div class="p-3">
+                                <div class="text-xs text-gray-400 truncate mb-2" :title="details[idx].image">${ details[idx].image }</div>
+                                <div class="flex items-center justify-between text-xs">
+                                    <div class="flex items-center gap-2">
+                                        <span class="px-1.5 py-0.5 rounded bg-green-900/30 text-green-400 border border-green-900/50">P: ${ details[idx].precision }</span>
+                                        <span class="px-1.5 py-0.5 rounded bg-blue-900/30 text-blue-400 border border-blue-900/50">R: ${ details[idx].recall }</span>
+                                    </div>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </main>
+    <div class="fixed top-4 right-4 z-50 flex flex-col gap-2 pointer-events-none">
+        <transition-group enter-active-class="transition ease-out duration-300" enter-from-class="transform translate-x-full opacity-0" enter-to-class="transform translate-x-0 opacity-100" leave-active-class="transition ease-in duration-200" leave-from-class="transform translate-x-0 opacity-100" leave-to-class="transform translate-x-full opacity-0">
+            <div v-for="toast in toasts" :key="toast.id" :class="{'bg-green-500': toast.type==='success', 'bg-red-500': toast.type==='error', 'bg-yellow-500': toast.type==='warning'}" class="text-white px-4 py-2 rounded shadow-lg pointer-events-auto flex items-center gap-2 min-w-[200px]">
+                <i :class="{'mdi-check-circle': toast.type==='success', 'mdi-alert-circle': toast.type==='error', 'mdi-alert': toast.type==='warning'}" class="mdi"></i>
+                <span>${ toast.msg }</span>
+            </div>
+        </transition-group>
+    </div>
+</div>
+<script>
+const { createApp, ref, onMounted, computed } = Vue;
+function getQuery(k){const u=new URL(window.location.href);return u.searchParams.get(k)||'';}
+createApp({
+    delimiters:['${','}'],
+    setup(){
+        const projects = ref([]);
+        const dropdownOpen = ref(false);
+        const projBox = ref(null);
+        const modelProject = ref(getQuery('project'));
+        const selectedProject = ref(getQuery('project'));
+        const projectImages = ref([]);
+        const selectedTestMap = ref({});
+        const testResults = ref([]);
+        const details = ref([]);
+        const summary = ref(null);
+        const testSource = ref('project');
+        
+        // Toast logic
+        const toasts = ref([]);
+        let toastId = 0;
+        const showToast = (msg, type='success') => {
+            const id = toastId++;
+            toasts.value.push({id, msg, type});
+            setTimeout(() => { toasts.value = toasts.value.filter(t => t.id !== id); }, 3000);
+        };
+
+        const loadProjects=async()=>{const res=await fetch('/api/projects'); projects.value=await res.json(); if(!selectedProject.value && projects.value.length>0){selectedProject.value=projects.value[0].name; } await loadProjectImages(); };
+        const modelHasWeights = computed(()=>{const p=projects.value.find(x=>x.name===modelProject.value); return !!(p && p.has_weights);});
+        const loadProjectImages=async()=>{if(!selectedProject.value){projectImages.value=[]; return;} const res=await fetch('/api/images?project='+encodeURIComponent(selectedProject.value)); projectImages.value=await res.json(); selectedTestMap.value={}; };
+        const selectAll=(val)=>{const m={}; projectImages.value.forEach(img=>{m[img.name]=val;}); selectedTestMap.value=m; };
+        
+        const testModelFromProject=async()=>{
+            const names=Object.keys(selectedTestMap.value).filter(k=>selectedTestMap.value[k]); 
+            if(names.length===0) { showToast('请至少选择一张图片', 'warning'); return; }
+            const fd=new FormData(); fd.append('project',selectedProject.value); fd.append('names',JSON.stringify(names)); fd.append('weights_project', modelProject.value);
+            const res=await fetch('/api/test_infer_project',{method:'POST',body:fd}); 
+            if(!res.ok){
+                let msg='测试失败';
+                try { const err=await res.json(); msg = err.detail || msg; } catch(e) {}
+                showToast(msg, 'error');
+                return;
+            }
+            const out=await res.json(); 
+            testResults.value=out.urls||[]; details.value=out.details||[]; summary.value=out.summary||null; 
+            showToast('预测完成');
+        };
+        
+        const testModelUpload=async(e)=>{
+            if(!selectedProject.value){ showToast('请先选择项目', 'warning'); return; } 
+            const fd=new FormData(); fd.append('project',selectedProject.value); fd.append('weights_project', modelProject.value);
+            for(const f of e.target.files) fd.append('files',f); 
+            const res=await fetch('/api/test_infer',{method:'POST',body:fd}); 
+            if(!res.ok){
+                let msg='测试失败';
+                try { const err=await res.json(); msg = err.detail || msg; } catch(e) {}
+                showToast(msg, 'error');
+                return;
+            }
+            const out=await res.json(); 
+            testResults.value=out.urls||[]; details.value=out.details||[]; summary.value=out.summary||null; 
+            showToast('预测完成');
+        };
+        
+        onMounted(()=>{
+            loadProjects();
+            document.addEventListener('click', (e)=>{ if(projBox.value && !projBox.value.contains(e.target)) dropdownOpen.value=false; });
+        });
+        return {projects,modelProject,selectedProject,projectImages,selectedTestMap,testResults,details,summary,testSource,loadProjectImages,selectAll,testModelFromProject,testModelUpload,toasts,modelHasWeights,dropdownOpen,projBox};
+    }
+}).mount('#app');
+</script>
+</body>
+</html>
